@@ -1,0 +1,5 @@
+# Репозиторий add-on'ов для Home Assistant.
+# Замените name/maintainer/url на свои значения перед публикацией.
+name: Wyoming TTS
+maintainer: wyoming-tts addon
+url: https://github.com/diger/wyoming-tts-addon

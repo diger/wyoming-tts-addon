@@ -1,0 +1,47 @@
+#!/command/with-contenv bashio
+# vim: ft=bash
+# shellcheck shell=bash
+# ==============================================================================
+# Запуск wyoming_tts (движок и параметры берутся из настроек add-on)
+# ==============================================================================
+flags=()
+
+if [ "$(uname -m)" == "x86_64" ]; then
+    # Колёса NumPy требуют x86-64-v2; без этих флагов импорт падает с
+    # малопонятной ошибкой. Виртуальные машины часто их прячут
+    # (например, Proxmox "kvm64").
+    missing_flags=()
+    for cpu_flag in sse sse2 pni ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm; do
+        if ! grep -qw "${cpu_flag}" /proc/cpuinfo; then
+            missing_flags+=("${cpu_flag}")
+        fi
+    done
+    if [ "${#missing_flags[@]}" -gt 0 ]; then
+        bashio::exit.nok "Процессор не поддерживает x86-64-v2 (нет флагов: ${missing_flags[*]}). Если Home Assistant работает в виртуальной машине, смените тип CPU на 'host' (в Proxmox: Hardware > Processors > Type)."
+    fi
+fi
+
+model="$(bashio::config 'model')"
+
+flags+=(--model "${model}")
+
+if [ "${model}" = 'omnivoice' ]; then
+    flags+=(--speed "$(bashio::config 'speed')")
+    flags+=(--device "$(bashio::config 'device')")
+else
+    flags+=(--vosk-model-ver "$(bashio::config 'vosk_model_ver')")
+fi
+
+if bashio::var.has_value "$(bashio::config 'voice')"; then
+    flags+=(--voice "$(bashio::config 'voice')")
+fi
+
+flags+=(--log-level "$(bashio::config 'log_level')")
+
+bashio::log.info "Запуск wyoming_tts (движок: ${model})..."
+
+cd /usr/src/wyoming_tts
+# shellcheck disable=SC2086
+exec python3 wyoming_tts.py \
+    --uri 'tcp://0.0.0.0:10200' \
+    ${flags[@]}

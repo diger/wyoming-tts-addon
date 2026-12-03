@@ -1,0 +1,23 @@
+# =====================================================================
+# Зависимости Wyoming TTS add-on.
+# Проверьте соответствие вашему проекту перед сборкой: движки
+# Vosk (libs/tts/vosk_backend.py) и OmniVoice (libs/tts/omnivoice/)
+# могут требовать дополнительные пакеты.
+# =====================================================================
+
+# --- Базовые (обязательные) ---
+wyoming==1.12.0
+numpy
+
+# --- OmniVoice (PyTorch ставится в Dockerfile с CPU-индекса PyTorch) ---
+transformers
+accelerate
+# Если ваш utils.audio.load_audio использует librosa/soundfile — раскомментируйте:
+# librosa
+# soundfile
+
+# --- Vosk-движок ---
+# vosk_backend.py работает с ONNX-моделями Vosk; приведите список пакетов
+# в соответствие с вашим кодом (например, вместо vosk может быть onnxruntime).
+vosk
+# onnxruntime
