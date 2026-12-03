@@ -2,7 +2,7 @@
 # vim: ft=bash
 # shellcheck shell=bash
 # ==============================================================================
-# Запуск wyoming_tts (движок и параметры берутся из настроек add-on)
+# Запуск wyoming_tts (модель и параметры берутся из настроек add-on)
 # ==============================================================================
 flags=()
 
@@ -24,13 +24,8 @@ fi
 model="$(bashio::config 'model')"
 
 flags+=(--model "${model}")
-
-if [ "${model}" = 'omnivoice' ]; then
-    flags+=(--speed "$(bashio::config 'speed')")
-    flags+=(--device "$(bashio::config 'device')")
-else
-    flags+=(--vosk-model-ver "$(bashio::config 'vosk_model_ver')")
-fi
+# vosk и pocket_tts учитывают speed; silero и teratts игнорируют его
+flags+=(--speed "$(bashio::config 'speed')")
 
 if bashio::var.has_value "$(bashio::config 'voice')"; then
     flags+=(--voice "$(bashio::config 'voice')")
@@ -38,7 +33,7 @@ fi
 
 flags+=(--log-level "$(bashio::config 'log_level')")
 
-bashio::log.info "Запуск wyoming_tts (движок: ${model})..."
+bashio::log.info "Запуск wyoming_tts (модель: ${model})..."
 
 cd /usr/src/wyoming_tts
 # shellcheck disable=SC2086

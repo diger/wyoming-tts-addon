@@ -1,8 +1,8 @@
 ---
-version: 0.1.0
+version: 0.2.0
 slug: wyoming_tts
 name: Wyoming TTS
-description: Локальный TTS-сервер по протоколу Wyoming
+description: Локальный TTS-сервер (Vosk / Silero / TeraTTS / PocketTTS) по протоколу Wyoming
 arch:
   - amd64
   - aarch64
@@ -14,18 +14,14 @@ backup_exclude:
 map:
   - share:rw
 options:
-  model: vosk
-  vosk_model_ver: 2
+  model: vosk_09
   voice: ""
   speed: 1.0
-  device: auto
   log_level: info
 schema:
-  model: list(vosk|silero|teratts|pocket_tts)
-  vosk_model_ver: int(0,9)
+  model: list(vosk_09|vosk_10|silero5|silero5_kis|teratts|pocket_tts)
   voice: str
   speed: float(0.5,3.0)
-  device: list(auto|cpu|cuda)
   log_level: list(trace|debug|info|warning|error)
 ports:
   "10200/tcp": 10200

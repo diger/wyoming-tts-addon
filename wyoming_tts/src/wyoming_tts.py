@@ -1,14 +1,13 @@
 """Wyoming TTS сервер для Home Assistant add-on.
 
-Запускает Wyoming-сервер синтеза речи и позволяет выбрать движок через
-аргументы командной строки (задаются в настройках add-on, см. run-скрипт):
+Синтез выполняется одной из моделей, перечисленных в TTS_REGISTRY
+(libs/tts/__init__.py); выбор модели передаётся через аргументы командной
+строки (задаются в настройках add-on, см. run-скрипт):
 
-  --model vosk       — VoskTTS из libs.tts.vosk_backend (исходное поведение);
-  --model omnivoice  — OmniVoice из libs.tts.omnivoice (голоса voices/*.pt).
+  --model vosk_09|vosk_10|silero5|silero5_kis|teratts|pocket_tts
 
-Оба движка реализуют единый интерфейс TtsBackend (speakers + synth),
-поэтому обработчик протокола общий. Оригинальная логика Vosk-версии
-(нормализация текста, карта голосов, потоковая выдача чанками) сохранена.
+Загрузка модели и синтез идут через класс TTSModel из libs.tts,
+который инкапсулирует бэкенды VoskTTS / SileroTTS / TerraTTS / PocketTTS.
 """
 
 import argparse
@@ -22,200 +21,160 @@ from wyoming.info import Attribution, Describe, Info, TtsProgram, TtsVoice
 from wyoming.server import AsyncEventHandler, AsyncServer
 from wyoming.tts import Synthesize
 
-from libs.russian import normalize_russian
-from libs.tts.vosk_backend import VoskTTS
-from libs.tts_preprocessor import TextParse
-
-# Лениво: from libs.tts.omnivoice import OmniVoiceModel — внутри OmniVoiceBackend,
-# чтобы режим Vosk не требовал torch/transformers.
+from libs.tts import TTSModel, TTS_REGISTRY
 
 _LOGGER = logging.getLogger(__name__)
 
 SAMPLE_WIDTH = 2  # int16
 CHANNELS = 1
 
-# Как в исходной версии: один препроцессор на весь процесс
-_PARSER = TextParse(None, None)
+# Ключ модели из настроек add-on -> номер в TTS_REGISTRY
+MODEL_IDS = {
+    "vosk_09": 1,      # Vosk 0.9 (5 голосов)
+    "vosk_10": 2,      # Vosk 0.10 (dev. 56 голосов)
+    "silero5": 3,      # Silero v5 (5 голосов)
+    "silero5_kis": 4,  # Silero v5_cis (60 голосов)
+    "teratts": 5,      # TeraTTSv2 (10 голосов)
+    "pocket_tts": 6,   # PocketTTS
+}
 
-
-def _prepare_text(text: str) -> str:
-    """Нормализация русского текста и препроцессинг (как в исходной версии).
-
-    ВАЖНО: normalize_russian разворачивает числа/сокращения словами —
-    это нужно обоим движкам. Если для OmniVoice она не нужна, отключите
-    здесь.
-    """
-    text = normalize_russian(text)
-    return _PARSER.preprocess(text)
+# Атрибуция по источникам загрузки моделей (см. код бэкендов)
+ATTRIBUTIONS = {
+    "vosk_09": Attribution(name="Vosk", url="https://alphacephei.com/vosk/"),
+    "vosk_10": Attribution(name="Vosk", url="https://alphacephei.com/vosk/"),
+    "silero5": Attribution(name="Silero", url="https://models.silero.ai"),
+    "silero5_kis": Attribution(name="Silero", url="https://models.silero.ai"),
+    "teratts": Attribution(name="TeraTTS", url="https://myfreenet.ru"),
+    "pocket_tts": Attribution(
+        name="PocketTTS", url="https://huggingface.co/genvoice/xVibePocketTTS"
+    ),
+}
 
 
 class TtsBackend:
-    """Единый интерфейс движка синтеза для Wyoming-обработчика."""
+    """Обёртка над TTSModel для Wyoming-обработчика.
 
-    program_name: str = ""
-    program_description: str = ""
-    version: str = "1.0"
-    languages: list[str] = ["ru-RU"]
-    attribution: Attribution = Attribution(name="", url="")
+    Приводит голоса всех бэкендов к единому виду «имя голоса ->
+    значение для synth_audio»: у vosk это speaker_id (int, speakers =
+    [(имя, id), ...]), у silero/teratts/pocket_tts — имя голоса (str,
+    speakers = [имена]).
+    """
 
-    def __init__(self, default_voice: str | None = None) -> None:
-        # имя голоса -> значение, передаваемое в synth движка
-        self._voices: dict[str, object] = {}
-        self._default_voice = default_voice
-        # проверка default_voice выполняется в конструкторах наследников
-        # через validate_default_voice() после загрузки списка голосов
+    program_name = "wyoming-tts"
+    version = "1.0"
+    languages = ["ru-RU"]
 
-    def validate_default_voice(self) -> None:
-        """Проверить --voice после загрузки списка голосов."""
-        if self._default_voice and self._default_voice not in self._voices:
-            _LOGGER.warning(
-                "Голос по умолчанию %r не найден, доступно: %r",
-                self._default_voice,
-                self.voice_names(),
+    def __init__(
+        self,
+        model_key: str,
+        default_voice: str | None = None,
+        speed: float = 1.0,
+    ) -> None:
+        if model_key not in MODEL_IDS:
+            raise ValueError(
+                f"Неизвестная модель {model_key!r}; доступно: {sorted(MODEL_IDS)}"
             )
-            self._default_voice = None
+
+        self.model_key = model_key
+        self._ver = MODEL_IDS[model_key]
+        self.attribution = ATTRIBUTIONS[model_key]
+        self.display_name = TTS_REGISTRY[self._ver].display_name
+        self._speed = speed
+
+        # Загрузка выбранной модели (может скачивать модель при первом
+        # запуске — вызывать через asyncio.to_thread, см. run_server)
+        self.tts = TTSModel()
+        loaded_ver, message = self.tts.load(self._ver)
+        if loaded_ver is None:
+            raise RuntimeError(f"Модель {model_key!r}: {message}")
+
+        # Карта голосов из атрибута .speakers бэкенда (по нему же работает
+        # TTSModel.speakers_list(), так что это часть контракта бэкендов)
+        self._voices: dict[str, object] = {}
+        for item in self.tts.model.speakers or []:
+            if isinstance(item, (tuple, list)) and len(item) == 2:
+                first, second = item
+                if isinstance(first, int) or (
+                    isinstance(first, str) and first.isdigit()
+                ):
+                    # формат (id, имя)
+                    name, value = str(second), int(first)
+                else:
+                    # формат (имя, id) — vosk speaker_id_map
+                    name, value = str(first), second
+                self._voices[name] = value
+            else:
+                name = str(item)
+                self._voices[name] = name
+        self._voices = dict(sorted(self._voices.items()))
+
+        # Голос по умолчанию: --voice, иначе первый из списка
+        # (для teratts/pocket_tts имя голоса обязательно)
+        self._default_voice: str | None = None
+        if default_voice:
+            if default_voice in self._voices:
+                self._default_voice = default_voice
+            else:
+                _LOGGER.warning(
+                    "Голос по умолчанию %r не найден, доступно: %r",
+                    default_voice,
+                    self.voice_names(),
+                )
+        if self._default_voice is None and self._voices:
+            self._default_voice = self.voice_names()[0]
+
+        _LOGGER.info(
+            "Модель %s загружена: %s. Голоса (%d): %r",
+            model_key,
+            self.display_name,
+            len(self._voices),
+            self.voice_names() or "нет (голос движка по умолчанию)",
+        )
 
     def voice_names(self) -> list[str]:
         return list(self._voices)
 
     def resolve_voice(self, voice_name: str | None) -> object | None:
-        """Имя голоса -> внутренний идентификатор; None — голос по умолчанию."""
+        """Имя голоса из запроса -> значение для synth_audio."""
         name = voice_name or self._default_voice
         if not name:
             return None
         if name not in self._voices:
             _LOGGER.warning(
-                "Голос %r не найден в списке %r, использую голос по умолчанию",
+                "Голос %r не найден в списке %r, использую %r",
                 name,
                 self.voice_names(),
+                self._default_voice,
             )
-            return None
+            name = self._default_voice
+            if not name:
+                return None
         return self._voices[name]
 
     def synth(
         self, text: str, voice: str | None, language: str | None = None
     ) -> tuple[np.ndarray, int]:
-        """Синтез. Возвращает (int16 PCM, частота дискретизации)."""
-        raise NotImplementedError
+        """Синтез. Возвращает (int16 PCM, частота дискретизации).
 
-
-class VoskBackend(TtsBackend):
-    """VoskTTS из libs.tts.vosk_backend — логика исходной версии."""
-
-    program_name = "vosk-tts"
-    program_description = "Local Vosk TTS (ONNX)"
-    version = "0.10"
-    languages = ["ru-RU"]
-    attribution = Attribution(name="Vosk", url="https://alphacephei.com/vosk/")
-
-    def __init__(self, model_ver: int, default_voice: str | None = None) -> None:
-        super().__init__(default_voice)
-        self._tts = VoskTTS(model_ver=model_ver)
-        self._sample_rate = 22050
-
-        # Карта "имя голоса -> speaker_id" (логика исходной версии)
-        for key, value in self._tts.speakers_list():
-            if isinstance(key, int) or (isinstance(key, str) and key.isdigit()):
-                sid, name = int(key), str(value)
-            else:
-                sid, name = int(value), str(key)
-            self._voices[name] = sid
-
-        if not self._voices:
-            self._voices["vosk-ru"] = 0
-
-        self.validate_default_voice()
-
-    def synth(self, text, voice, language=None):
-        speaker_id = self.resolve_voice(voice)
-        if speaker_id is None:
-            speaker_id = 0
-
-        prepared = _prepare_text(text)
-        audio = self._tts.synth_audio(prepared, speaker_id=speaker_id)
-        return audio, self._sample_rate
-
-
-class OmniVoiceBackend(TtsBackend):
-    """OmniVoice (PyTorch): голоса — файлы models_path/OmniVoice/voices/*.pt."""
-
-    program_name = "omnivoice-tts"
-    program_description = "Local OmniVoice TTS (PyTorch)"
-    version = "0.2.1"
-    languages = ["ru-RU", "en-US"]
-    attribution = Attribution(
-        name="OmniVoice", url="https://github.com/k2-fsa/OmniVoice"
-    )
-
-    def __init__(
-        self,
-        device: str = "auto",
-        speed: float = 1.0,
-        default_voice: str | None = None,
-    ) -> None:
-        super().__init__(default_voice)
-
-        # Ленивый импорт: torch/transformers тяжёлые и нужны только здесь.
-        # Если ваш OmniVoice лежит в другом модуле — поправьте путь импорта.
-        from libs.tts.omnivoice import OmniVoiceModel
-
-        kwargs: dict[str, str] = {}
-        if device in ("cpu", "cuda"):
-            # from_pretrained принимает device -> device_map
-            kwargs["device_map"] = device
-        # device="auto": библиотека сама выберет cuda/mps/cpu
-
-        self._tts = OmniVoiceModel.from_pretrained(**kwargs)
-        self._speed = speed
-        self._sample_rate = int(self._tts.sampling_rate)
-
-        # Имена голосов — это имена файлов voices/<имя>.pt
-        for name in self._tts.speakers_list():
-            self._voices[str(name)] = str(name)
-
-        if not self._voices:
-            _LOGGER.warning(
-                "Не найдено ни одного голоса в voices/ — синтез пойдёт "
-                "с авто-выбором голоса моделью"
-            )
-
-        self.validate_default_voice()
-
-    def synth(self, text, voice, language=None):
+        language пока не используется — все модели русскоязычные.
+        """
         speaker = self.resolve_voice(voice)
-        lang = (language or "ru").split("-")[0]
-
-        prepared = _prepare_text(text)
-        audio, rate = self._tts.synth_audio(
-            prepared,
-            speaker=speaker,
-            language=lang,
-            speed=self._speed,
-        )
+        kwargs: dict[str, float] = {}
+        if self._speed and self._speed != 1.0:
+            # vosk и pocket_tts принимают speed; silero и teratts
+            # игнорируют **kwargs
+            kwargs["speed"] = self._speed
+        audio, rate = self.tts.synth_audio(text, speaker, **kwargs)
         return np.asarray(audio, dtype=np.int16), int(rate)
 
 
 def create_backend(args: argparse.Namespace) -> TtsBackend:
-    """Создать движок по CLI-аргументам (выбор модели из настроек add-on)."""
-    if args.model == "vosk":
-        backend: TtsBackend = VoskBackend(
-            model_ver=args.vosk_model_ver, default_voice=args.voice or None
-        )
-    elif args.model == "omnivoice":
-        backend = OmniVoiceBackend(
-            device=args.device,
-            speed=args.speed,
-            default_voice=args.voice or None,
-        )
-    else:
-        raise ValueError(f"Неизвестный движок TTS: {args.model}")
-
-    _LOGGER.info(
-        "Движок %s загружен. Голоса: %r",
+    """Загрузить модель, выбранную в настройках add-on."""
+    return TtsBackend(
         args.model,
-        backend.voice_names() or "нет (авто)",
+        default_voice=args.voice or None,
+        speed=args.speed,
     )
-    return backend
 
 
 async def stream_audio(handler: AsyncEventHandler, audio: np.ndarray, rate: int) -> None:
@@ -264,7 +223,7 @@ class TtsEventHandler(AsyncEventHandler):
                 tts=[
                     TtsProgram(
                         name=self.backend.program_name,
-                        description=self.backend.program_description,
+                        description=self.backend.display_name,
                         attribution=self.backend.attribution,
                         installed=True,
                         version=self.backend.version,
@@ -280,14 +239,12 @@ class TtsEventHandler(AsyncEventHandler):
 
             voice = getattr(synth_req, "voice", None)
             voice_name = voice.name if (voice and voice.name) else None
-            language = getattr(voice, "language", None) if voice else None
 
             try:
                 audio, rate = await asyncio.to_thread(
                     self.backend.synth,
                     synth_req.text,
                     voice_name,
-                    language,
                 )
                 await stream_audio(self, audio, rate)
             except Exception:
@@ -304,7 +261,8 @@ class TtsEventHandler(AsyncEventHandler):
 
 
 async def run_server(args: argparse.Namespace) -> None:
-    # Загрузка модели может занимать минуты — выносим из event loop
+    # Загрузка модели может занимать минуты (при первом запуске —
+    # скачивание) — выносим из event loop
     backend = await asyncio.to_thread(create_backend, args)
 
     _LOGGER.info("[START] URI: %s", args.uri)
@@ -313,7 +271,9 @@ async def run_server(args: argparse.Namespace) -> None:
 
 
 def get_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Wyoming TTS server (Vosk / OmniVoice)")
+    parser = argparse.ArgumentParser(
+        description="Wyoming TTS server (Vosk / Silero / TeraTTS / PocketTTS)"
+    )
     parser.add_argument(
         "--uri",
         default="tcp://0.0.0.0:10200",
@@ -321,15 +281,9 @@ def get_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        choices=("vosk", "omnivoice"),
-        default="vosk",
-        help="Движок синтеза (выбор модели в настройках add-on)",
-    )
-    parser.add_argument(
-        "--vosk-model-ver",
-        type=int,
-        default=2,
-        help="Версия модели VoskTTS (model_ver, как в libs.tts.vosk_backend)",
+        choices=tuple(MODEL_IDS),
+        default="vosk_09",
+        help="Модель синтеза из TTS_REGISTRY (выбор в настройках add-on)",
     )
     parser.add_argument(
         "--voice",
@@ -340,13 +294,7 @@ def get_args() -> argparse.Namespace:
         "--speed",
         type=float,
         default=1.0,
-        help="Скорость речи OmniVoice (>1 быстрее, <1 медленнее)",
-    )
-    parser.add_argument(
-        "--device",
-        choices=("auto", "cpu", "cuda"),
-        default="auto",
-        help="Устройство для OmniVoice",
+        help="Скорость речи (vosk и pocket_tts; >1 быстрее, <1 медленнее)",
     )
     parser.add_argument(
         "--log-level",
