@@ -9,7 +9,7 @@ from .number_normalizer import (
 )
 
 from .text_processor import cyrillize, replace_abbreviations
-from .preprocessor import preprocessor
+from .preprocessor import preprocess
 
 
 def normalize_russian(text):
@@ -18,5 +18,5 @@ def normalize_russian(text):
     text = normalize_number_with_text(text)
     text = normalize_number_without_text(text)
     text = cyrillize(text)
-    text = preprocessor(text)
+    text = preprocess(text)
     return text
