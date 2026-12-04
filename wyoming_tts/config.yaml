@@ -1,5 +1,5 @@
 ---
-version: 0.2.0
+version: 0.3.0
 slug: wyoming_tts
 name: Wyoming TTS
 description: Локальный TTS-сервер (Vosk / Silero / TeraTTS / PocketTTS) по протоколу Wyoming
@@ -9,19 +9,26 @@ arch:
 init: false
 discovery:
   - wyoming
+# Каталог models внутри /data (хранилище add-on) не включается в бэкапы:
+# модели весят гигабайты и скачиваются автоматически
 backup_exclude:
   - "models*"
 map:
-  - share:rw
+  # /config Home Assistant (пробрасывается как /homeassistant) — здесь
+  # лежит YAML-файл словарей предобработки /config/wyoming_tts.yaml
+  - config:rw
 options:
-  model: vosk_09
+  model: silero5
   voice: ""
   speed: 1.0
+  punctuation: false
+  single_vowel: true
   log_level: info
 schema:
   model: list(vosk_09|vosk_10|silero5|silero5_kis|teratts|pocket_tts)
   voice: str
   speed: float(0.5,3.0)
+  single_vowel: bool
   log_level: list(trace|debug|info|warning|error)
 ports:
   "10200/tcp": 10200
