@@ -1,33 +1,21 @@
-import re
-import json
-import requests
-import torch
-import torchaudio
-import gc
-import argparse
-import numpy as np
-import librosa
+"""Общие утилиты: каталог моделей и загрузка файлов по HTTP.
+
+Каталог моделей — /data, постоянное хранилище самого add-on
+(«пользовательское пространство»): Supervisor сохраняет его между
+перезапусками и обновлениями, отдельный проброс /share больше не нужен.
+Каталог models исключён из бэкапов HA через backup_exclude в config.yaml
+(модели весят гигабайты и перекачиваются автоматически).
+"""
+
 import logging
 from pathlib import Path
-from config import config
 
-now_dir = Path.cwd()
-models_path = Path("/share/wyoming_tts")
+import requests
 
-def change_pitch(audio_array, sample_rate, semitones):
-    audio_array = audio_array.astype(np.float32) / 32768.0
+logger = logging.getLogger(__name__)
 
-    if np.max(np.abs(audio_array)) > 1.0:
-        audio_array = audio_array / np.max(np.abs(audio_array))
-    actual_semitones = (semitones - 50) / 50 * 12
-    y_shifted = librosa.effects.pitch_shift(
-        y=audio_array,
-        sr=sample_rate,
-        n_steps=actual_semitones
-    )
+models_path = Path("/data/models")
 
-    y_shifted_int16 = (y_shifted * 32767.0).astype(np.int16)
-    return y_shifted_int16
 
 def download_model(model_url, target_path):
     # Преобразуем target_path в Path если это еще не Path
@@ -35,16 +23,16 @@ def download_model(model_url, target_path):
         target_path = Path(target_path)
     # Проверяем, существует ли файл
     if target_path.exists():
-        return True, False  
-    
+        return True, False
+
     try:
         response = requests.get(model_url, stream=True, timeout=5)
         response.raise_for_status()
         expected_size = int(response.headers.get('content-length', 0))
-        
+
         # Создаем родительские директории если их нет
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        
+
         with open(target_path, 'wb') as f:
             for chunk in response.iter_content(chunk_size=8192):
                 f.write(chunk)
@@ -60,4 +48,5 @@ def download_model(model_url, target_path):
     except Exception as e:
         if target_path.exists():
             target_path.unlink()
+        logger.error("Ошибка загрузки %s: %s", model_url, e)
         return None, f'Error: {e}'
