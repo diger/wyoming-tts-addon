@@ -43,12 +43,8 @@ def garbage(string):
     string = re.sub(r'(?<=\S)\s*[—–-][\s\n]*$', '. ', string)
     string = re.sub(r'\s*[—–-]\s*', ' ', string)
     string = re.sub(r'(?<=\S)\s*[—–-]\s*(?=\w+)', ', ', string)
-    if config.punctuation:
-        string = re.sub(r'(!\s|:\s|;\s|\?\s|…|\.{3})', '. ', string)
-        string = re.sub(r'!|:|;|\?|\xa0', ',', string)
-    else:
-        string = re.sub(r'(:\s|;\s|…|\.{3})', '. ', string)
-        string = re.sub(r':|;|\xa0', ',', string)
+    string = re.sub(r'(!\s|:\s|;\s|\?\s|…|\.{3})', '. ', string)
+    string = re.sub(r'!|:|;|\?|\xa0', ',', string)
     string = re.sub(r'(\)|\()|\]', '. ', string)
     string = re.sub(r',+', ', ', string)
     string = re.sub(r'(,\.|\.\.|\.,)', '.', string)
