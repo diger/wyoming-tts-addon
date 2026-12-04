@@ -22,6 +22,7 @@ from wyoming.server import AsyncEventHandler, AsyncServer
 from wyoming.tts import Synthesize
 
 from libs.tts import TTSModel, TTS_REGISTRY
+from libs.text import normalize_russian
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,7 +156,6 @@ class TtsBackend:
         self, text: str, voice: str | None, language: str | None = None
     ) -> tuple[np.ndarray, int]:
         """Синтез. Возвращает (int16 PCM, частота дискретизации).
-
         language пока не используется — все модели русскоязычные.
         """
         speaker = self.resolve_voice(voice)
@@ -164,6 +164,7 @@ class TtsBackend:
             # vosk и pocket_tts принимают speed; silero и teratts
             # игнорируют **kwargs
             kwargs["speed"] = self._speed
+        text = normalize_russian(text)
         audio, rate = self.tts.synth_audio(text, speaker, **kwargs)
         return np.asarray(audio, dtype=np.int16), int(rate)
 
@@ -282,7 +283,7 @@ def get_args() -> argparse.Namespace:
     parser.add_argument(
         "--model",
         choices=tuple(MODEL_IDS),
-        default="vosk_09",
+        default="silero5",
         help="Модель синтеза из TTS_REGISTRY (выбор в настройках add-on)",
     )
     parser.add_argument(
