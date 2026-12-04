@@ -1,9 +1,6 @@
 import re
 
-from config import config
-from libs.sql_db import sql_db
-
-cust_dict = dict(sql_db.select('cust_dict',{'word':False,'transcription':False}))
+from libs.text.dicts import cust_dict
 
 def preprocess(string):
     string = re.sub(r'°', 'градус', string)
@@ -14,8 +11,8 @@ def preprocess(string):
     string = replace_hrname(string)
     string = garbage(string)
     string = re.sub(r'(\w)\s-\s(\w)', r'\1-\2', string)
-    if single_vowel:
-        string = rm_pl_single_vowel(string)
+#    if config.single_vowel:
+#        string = rm_pl_single_vowel(string)
     string = string.strip()
     return string
 
@@ -62,7 +59,12 @@ def garbage(string):
     return string
 
 def replace_hrname(string):
-    string_com = re.compile('|'.join(cust_dict.keys()))
+    if not cust_dict:
+        return string
+    # Ключи — пользовательские: экранируем спецсимволы регэкспа и
+    # применяем замены от самых длинных слов к коротким
+    string_com = re.compile('|'.join(map(re.escape, sorted(cust_dict, key=len, reverse=True))))
+
     def r_name(found):
         return cust_dict[found.group(0)]
 

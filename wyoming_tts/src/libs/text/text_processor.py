@@ -1,18 +1,8 @@
 import re
-from typing import List, Set, Union, Pattern
-from libs.sql_db import sql_db
+from typing import List, Pattern
 
-db_result = sql_db.select('exc_abrs', {'abbreviation': False})
-# Если результат - список списков, объединяем их в один список
-exc_abrs_list: List[str] = []
-for row in db_result:
-    if isinstance(row, list):
-        exc_abrs_list.extend(row)
-    else:
-        exc_abrs_list.append(row)
-
-# Теперь преобразуем в множество для быстрого поиска
-exc_abrs: Set[str] = set(exc_abrs_list)
+# Аббревиатуры-исключения (не читаются по буквам) — YAML-словарь,
+from libs.text.dicts import exc_abrs
 
 # Словарь транслитерации латинских букв и диграфов в кириллицу
 cyrillization_mapping = {
@@ -42,7 +32,6 @@ pronunciation_map = {
 
 # Типизированные регулярные выражения
 ABBR_PATTERN: Pattern = re.compile(r'\b[А-Я]{2,5}[.,]?\b')
-EXC_ABR_PATTERN: Pattern = re.compile(rf'\b(?:{"|".join(map(re.escape, exc_abrs))})\b')
 LATIN_SEQUENCE_PATTERN: Pattern = re.compile(r'\b(?:[a-zA-Z]+\s*)+[a-zA-Z]+\b')
 CYRILLIC_PATTERN: Pattern = re.compile(r'[а-яё]', re.IGNORECASE)
 
@@ -88,7 +77,8 @@ def replace_abbreviations(string: str) -> str:
     for word in words:
         if ABBR_PATTERN.match(word):
             # Проверяем, является ли аббревиатура исключением
-            if word in exc_abrs:
+            # (в словаре хранится без завершающей точки/запятой)
+            if word.rstrip('.,') in exc_abrs:
                 processed.append(word.lower())
             else:
                 processed.append(''.join(
