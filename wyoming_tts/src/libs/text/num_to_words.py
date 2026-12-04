@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from config import config
 from . import morph
 
 # Загрузка словаря
@@ -10,11 +9,6 @@ num_dict = json.loads(json_path.read_text(encoding='utf-8'))
 mrf = num_dict['mrf']
 t_units = num_dict['t_units']
 hundreds = num_dict['hundreds']
-
-# FIX: парные формы для фолбэка — словарные таблицы неполные
-# (t_units['loc2'] без 'plur', t_units['nomn']['neut'] без 'plur',
-#  mrf['datv']['masc']['teens'] без 'plur' и т.д.), из-за чего на
-# «порт 8080», «192.168.0.1» и подобных случаях был KeyError.
 _NUM_FALLBACK = {
     'sing': 'plur', 'plur': 'sing',
     'masc': 'femn', 'femn': 'masc', 'neut': 'masc',
@@ -91,14 +85,11 @@ def num_to_words(attr1, n, attr2, adv_attr=None):
             elif attr1[0].tag.case:
                 case = attr1[0].tag.case
                 if case == 'ablt': case = 'accs'
-                # FIX: как и в ветке NOUN, второй/дательный падеж приводим к «loct»,
-                # иначе t_units['loc2'] не согласуется по числу (KeyError на «порт 8080»)
                 if case in ('loc2', 'datv'):
                     case = 'loct'
                 gender = attr1[0].tag.gender
                 ch_num = attr1[0].tag.number
-                # FIX: число после существительного в именительном («Число 42», «порт 8080») —
-                # количественное («сорок два»), а не порядковое («сорок второе»)
+
                 if case == 'nomn':
                     case, gender, ch_num = 'accs', 'masc', 'sing'
             else:
@@ -109,13 +100,7 @@ def num_to_words(attr1, n, attr2, adv_attr=None):
     if not case: case = 'accs'
     if not ch_num: ch_num = 'sing'
     if not gender: gender = 'femn'
-    if config.debug:
-        if attr1[0]:
-            print(f'1:{attr1[0].tag}')
-        print(f' 2: {attr2.tag}')
-        print(f'Падеж:{case}, Пол:{gender}, Число:{ch_num}')
-
-    # FIX: безопасные таблицы форм (фолбэк, если нужного ключа нет в словаре)
+    
     def units_tbl():
         return _pick(_pick(_pick(t_units, case), gender), ch_num)
 

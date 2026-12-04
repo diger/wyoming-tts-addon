@@ -1,9 +1,7 @@
 import re
 import json
-from config import config
 from pathlib import Path
 from .num_to_words import num_to_words
-from .utils import month_names
 from . import morph
 
 # Загрузка units_abbr и buildup
@@ -12,6 +10,14 @@ num_dict = json.loads(json_path.read_text(encoding='utf-8'))
 
 units_abbr = num_dict['units_abbr']
 buildup = num_dict['buildup']
+
+# Названия месяцев в родительном падеже
+month_names = {
+    '01': 'января', '02': 'февраля', '03': 'марта',
+    '04': 'апреля', '05': 'мая', '06': 'июня',
+    '07': 'июля', '08': 'августа', '09': 'сентября',
+    '10': 'октября', '11': 'ноября', '12': 'декабря'
+}
 
 TIME_PATTERN = re.compile(r'(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?![\d:])')
 _TIME_TEENS = ['десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать',
@@ -94,7 +100,6 @@ def normalize_number_with_text(text):
     def normalize_num(match):
         result = [match.groups()]
         if result:
-            if config.debug: print(result)
             for stor in result:
                 stor = list(stor)
                 pre_attr = morph.parse('')  # Разбор предшествующего слова
