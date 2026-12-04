@@ -28,7 +28,6 @@ RUN \
     && .venv/bin/pip3 install --no-cache-dir \
         --index-url 'https://download.pytorch.org/whl/cpu' \
         "torch==${TORCH_VERSION}" \
-        "torchaudio==${TORCH_VERSION}" \
     \
     && apt-get purge -y --auto-remove build-essential python3-dev \
     && rm -rf /var/lib/apt/lists/* /tmp/requirements.txt
