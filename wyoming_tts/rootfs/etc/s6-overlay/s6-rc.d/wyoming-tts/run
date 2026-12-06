@@ -21,6 +21,10 @@ if [ "$(uname -m)" == "x86_64" ]; then
     fi
 fi
 
+# Каталог моделей создаётся и в коде бэкендов (mkdir parents=True);
+# mkdir -p здесь — страховка на самый первый запуск при любом бэкенде
+mkdir -p /data/models
+
 model="$(bashio::config 'model')"
 
 flags+=(--model "${model}")

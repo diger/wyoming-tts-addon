@@ -31,7 +31,8 @@ class SileroTTS:
         model_dir =  models_path / "silero"
         model_path = model_dir / model_name
         if not model_path.is_file():
-            model_dir.mkdir(exist_ok=True)
+            # parents=True — на случай отсутствия /data/models (первый запуск)
+            model_dir.mkdir(parents=True, exist_ok=True)
             print('Загрузка Silero TTS...')
             model_url = f"https://models.silero.ai/models/tts/ru/{model_name}"
             m, status = download_model(model_url, model_path)

@@ -25,13 +25,15 @@ TTS_DICT_FILE (используется в тестах).
 import logging
 import os
 from pathlib import Path
+from libs.utils import models_path
 
 import yaml
 
 logger = logging.getLogger(__name__)
 
 # /homeassistant в контейнере — это /config Home Assistant
-DICT_FILE = Path(os.environ.get("TTS_DICT_FILE", "/homeassistant/wyoming_tts.yaml"))
+#DICT_FILE = Path(os.environ.get("TTS_DICT_FILE", "/homeassistant/wyoming_tts.yaml"))
+DICT_FILE = models_path / "wyoming_tts.yaml"
 
 _TEMPLATE = """\
 # =====================================================================
