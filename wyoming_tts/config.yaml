@@ -1,5 +1,5 @@
 ---
-version: 0.3.0
+version: 0.3.1
 slug: wyoming_tts
 name: Wyoming TTS
 description: Локальный TTS-сервер (Vosk / Silero / TeraTTS / PocketTTS) по протоколу Wyoming
