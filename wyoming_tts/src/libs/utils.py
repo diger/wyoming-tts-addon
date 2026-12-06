@@ -26,7 +26,9 @@ def download_model(model_url, target_path):
         return True, False
 
     try:
-        response = requests.get(model_url, stream=True, timeout=5)
+        # (connect, read): read считается между чанками, поэтому большим
+        # моделям (сотни МБ) хватает и медленного соединения
+        response = requests.get(model_url, stream=True, timeout=(10, 60))
         response.raise_for_status()
         expected_size = int(response.headers.get('content-length', 0))
 

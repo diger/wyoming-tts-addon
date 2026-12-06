@@ -52,7 +52,8 @@ class VoskTTS:
             self.tokenizer = None
 
     def get_model_by_name(self, model_name) -> Path:
-        models_path.mkdir(exist_ok=True)
+        # parents=True — на случай отсутствия /data/models (первый запуск)
+        models_path.mkdir(parents=True, exist_ok=True)
         model_dir = models_path / f"vosk-model-tts-ru-{model_name}-multi"
         
         if not model_dir.exists():
